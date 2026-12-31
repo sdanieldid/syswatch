@@ -5,24 +5,31 @@ struct Snapshot: Decodable {
     struct CPU: Decodable { let usage_pct: Double }
     struct Memory: Decodable { let used_bytes: UInt64; let total_bytes: UInt64 }
     struct DiskIO: Decodable { let read_iops: Double?; let write_iops: Double? }
-    struct ProcSet: Decodable { let entries: [Proc]? }
-    struct Proc: Decodable { let name: String; let cpu_pct: Double?; let memory_bytes: UInt64? }
+    struct Proc: Decodable { let name: String; let cpu_pct: Double; let mem_rss: UInt64 }
     struct GPU: Decodable { let name: String; let util_pct: Double? }
     let cpu: CPU
     let mem: Memory
     let disk_io: DiskIO
-    let procs: ProcSet
+    let procs: [Proc]
     let gpus: [GPU]
 }
 
 @MainActor final class Monitor: ObservableObject {
     @Published var snapshot: Snapshot?
+    @Published var errorMessage: String?
     private let executable = "/Users/daniel/.local/bin/syswatch"
     init() { refresh(); Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } } }
     func refresh() {
         let task = Process(); task.executableURL = URL(fileURLWithPath: executable); task.arguments = ["snapshot", "--json"]
         let pipe = Pipe(); task.standardOutput = pipe; task.standardError = FileHandle.nullDevice
-        do { try task.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); task.waitUntilExit(); if task.terminationStatus == 0 { snapshot = try JSONDecoder().decode(Snapshot.self, from: data) } } catch { }
+        do {
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { errorMessage = "syswatch snapshot failed (\(task.terminationStatus))"; return }
+            snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+            errorMessage = nil
+        } catch { errorMessage = error.localizedDescription }
     }
 }
 
@@ -37,9 +44,9 @@ struct WidgetView: View {
                 metric("MEMORY", "\(bytes(s.mem.used_bytes)) / \(bytes(s.mem.total_bytes))", Double(s.mem.used_bytes) / max(1, Double(s.mem.total_bytes)))
                 HStack(spacing: 0) { small("READ IOPS", String(format: "%.0f", s.disk_io.read_iops ?? 0)); Spacer(); small("WRITE IOPS", String(format: "%.0f", s.disk_io.write_iops ?? 0)) }
                 Divider().overlay(.white.opacity(0.1))
-                ForEach(Array((s.procs.entries ?? []).prefix(3).enumerated()), id: \.offset) { _, p in HStack { Text(p.name).lineLimit(1); Spacer(); Text(String(format: "%.1f%%", p.cpu_pct ?? 0)).foregroundStyle(.secondary) }.font(.system(size: 11, design: .monospaced)) }
+                ForEach(Array(s.procs.prefix(3).enumerated()), id: \.offset) { _, p in HStack { Text(p.name).lineLimit(1); Spacer(); Text(String(format: "%.1f%%", p.cpu_pct)).foregroundStyle(.secondary) }.font(.system(size: 11, design: .monospaced)) }
                 if let gpu = s.gpus.first { HStack { Text(gpu.name).lineLimit(1); Spacer(); Text(gpu.util_pct.map { String(format: "%.0f%%", $0) } ?? "—") }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary) }
-            } else { Text("Waiting for SysWatch…").foregroundStyle(.secondary) }
+            } else { Text(monitor.errorMessage ?? "Waiting for SysWatch…").foregroundStyle(.secondary).lineLimit(3) }
         }.padding(16).frame(width: 270).background(Color(red: 0.08, green: 0.10, blue: 0.13)).foregroundStyle(.white)
     }
     private func small(_ title: String, _ value: String) -> some View { VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary); Text(value).font(.system(size: 13, weight: .semibold, design: .monospaced)) } }
