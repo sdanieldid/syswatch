@@ -35,3 +35,15 @@ The installer places a locally signed app in `~/Applications/SysWatch.app`
 and installs `syswatch` and its launcher `syswatch-widget` in `~/.local/bin`.
 Build both binaries from the same revision. The app uses this fork's private
 `syswatch widget` command to receive the dashboard and send input over pipes.
+
+## Open at login
+
+Use `sh macos/install.sh --start-at-login` in the build steps above to open
+SysWatch automatically each time you sign in. The installer writes a LaunchAgent
+for your account. It takes effect at your next login. Run `syswatch-widget`
+to open the app immediately. Quitting the app keeps it closed until you open
+it again or sign back in.
+
+To stop automatic startup, move
+`~/Library/LaunchAgents/com.github.sdanieldid.syswatch.login.plist` to the Trash.
+Running the installer without the flag preserves your current login preference.
