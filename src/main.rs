@@ -23,6 +23,10 @@ use config::SyswatchConfig;
 /// window of history, not just one instant.
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Private line-oriented transport for the macOS menu bar app.
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    Widget,
     /// Print one live sample and exit.
     Snapshot {
         /// Print machine-readable JSON instead of text.
@@ -203,6 +207,8 @@ fn main() -> Result<()> {
     // or tab setup -- none of that applies to a one-shot report.
     if let Some(command) = cli.command {
         return match command {
+            #[cfg(target_os = "macos")]
+            Command::Widget => app::widget::run(cfg),
             Command::Snapshot { json } => report::run_snapshot(json),
             Command::Insights { json, since } => report::run_insights(json, since, cfg.tick_ms),
             Command::Diff { a, b, json } => report::run_diff(&a, b.as_deref(), json),

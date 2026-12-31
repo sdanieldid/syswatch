@@ -28,6 +28,9 @@ use crate::ui::chrome;
 use crate::ui::graph::{GraphStyle, Window};
 use crate::ui::tty;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod widget;
+
 pub struct Options {
     pub start_tab: Option<String>,
     /// Source of truth for tick_ms / theme / graph_style / default_tab.
@@ -1728,47 +1731,7 @@ pub fn run(opts: Options) -> Result<()> {
         #[cfg(debug_assertions)]
         tty::debug_panic_point("ui");
 
-        if let Some(c) = collector.as_ref() {
-            // The settings popup edits tick_ms live and `p` toggles pause;
-            // both are cheap to forward every iteration. The clamp
-            // matches `config::validate` and `settings::apply_edit`.
-            c.set_tick_ms(app.user_config.tick_ms.clamp(MIN_TICK_MS, MAX_TICK_MS));
-            c.set_paused(app.paused);
-
-            for s in c.drain() {
-                // Append to active recording (best-effort — we
-                // don't want one bad write to brick the live UI).
-                if let Some(rec) = app.recorder.as_mut() {
-                    if let Err(e) = rec.push(&s) {
-                        app.footer_flash = Some((
-                            format!("recording: {}", e),
-                            Instant::now() + Duration::from_secs(3),
-                        ));
-                        app.recorder = None;
-                    }
-                }
-
-                app.ingest(s);
-                needs_draw = true;
-            }
-
-            // Checked after the drain, so the thread's last sample is on
-            // screen before the badge says there will be no more.
-            if !app.collector_stalled && c.stopped() {
-                app.collector_stalled = true;
-                needs_draw = true;
-            }
-            // Replay mode: nothing to sample, the History ring is
-            // pre-populated and the scrubber drives displayed_snap.
-        }
-
-        // A flash that just expired needs one more frame to disappear.
-        if let Some((_, expires)) = app.footer_flash {
-            if Instant::now() >= expires {
-                app.footer_flash = None;
-                needs_draw = true;
-            }
-        }
+        needs_draw |= update(&mut app, collector.as_ref());
 
         // Follows the settings popup while it is open.
         if app.user_config.mouse != mouse_on {
@@ -1831,6 +1794,51 @@ pub fn run(opts: Options) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Keep recording, history, pause and refresh behaviour identical on both displays.
+fn update(app: &mut App, collector: Option<&CollectorHandle>) -> bool {
+    let mut needs_draw = false;
+    if let Some(c) = collector {
+        // The settings popup edits tick_ms live and `p` toggles pause;
+        // both are cheap to forward every iteration. The clamp
+        // matches `config::validate` and `settings::apply_edit`.
+        c.set_tick_ms(app.user_config.tick_ms.clamp(MIN_TICK_MS, MAX_TICK_MS));
+        c.set_paused(app.paused);
+
+        for s in c.drain() {
+            // Append to active recording (best-effort — we
+            // don't want one bad write to brick the live UI).
+            if let Some(rec) = app.recorder.as_mut() {
+                if let Err(e) = rec.push(&s) {
+                    app.footer_flash = Some((
+                        format!("recording: {}", e),
+                        Instant::now() + Duration::from_secs(3),
+                    ));
+                    app.recorder = None;
+                }
+            }
+
+            app.ingest(s);
+            needs_draw = true;
+        }
+
+        // Checked after the drain, so the thread's last sample is on
+        // screen before the badge says there will be no more.
+        if !app.collector_stalled && c.stopped() {
+            app.collector_stalled = true;
+            needs_draw = true;
+        }
+    }
+
+    // A flash that just expired needs one more frame to disappear.
+    if let Some((_, expires)) = app.footer_flash {
+        if Instant::now() >= expires {
+            app.footer_flash = None;
+            needs_draw = true;
+        }
+    }
+    needs_draw
 }
 
 fn draw(f: &mut ratatui::Frame, app: &App, snap: &Snapshot) {

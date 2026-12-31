@@ -27,6 +27,12 @@ Monitor CPU, memory, disks, processes, GPU, power and network activity on macOS 
 
 ## Install
 
+For this fork's [macOS menu bar app](macos/README.md), build the app and CLI
+together. Click the waveform icon to show or hide the full dashboard, or
+choose **Compact** for a smaller view.
+
+### Terminal packages
+
 ```bash
 brew install syswatch                 # macOS / Linux
 nix-shell -p syswatch                 # NixOS / Nix

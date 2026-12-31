@@ -1,17 +1,37 @@
-# SysWatch desktop panel
+# SysWatch for the macOS menu bar
 
-`SysWatchWidget.swift` builds a small always-on-top macOS panel. It refreshes
-every 10 seconds by running `syswatch snapshot --json` and shows CPU, memory,
-disk IOPS, GPU utilisation and the three busiest processes.
+Click the waveform icon in the menu bar to show or hide the floating panel.
+The **×** button also hides it. Right-click the waveform and choose **Quit
+SysWatch** to stop the app and its collector. Open **SysWatch** in your
+Applications folder or run `syswatch-widget` to bring it back.
 
-Build and install (requires the Xcode command line Swift compiler and an
-installed SysWatch binary at `~/.local/bin/syswatch`):
+- **All metrics** displays the CLI dashboard with all eleven tabs. Click
+  a tab or use `1`–`9`, `0` and `-`. **Disks** includes read and write IOPS.
+  **Procs** supports sorting with `s`, filtering with `/` and drill-down
+  with Return. Press `?` for help or `V` to cycle through the CLI views.
+- **Compact** shows CPU, memory, GPU, read and write IOPS, and the top
+  three processes by CPU. A dash means the measurement is unavailable.
+  The app remembers your panel size.
+
+Both sizes use one running SysWatch collector. Hiding the window stops drawing
+while the timeline and any active recording continue. The refresh interval
+comes from SysWatch settings and defaults to one second. As in the CLI,
+the hardware and OS determine which metrics are available.
+
+## Build and install
+
+Use macOS 13 or later, Rust 1.89 or later, and the Xcode Command Line Tools.
+Quit any running copy before updating. Run these commands from the repository root.
 
 ```sh
+cargo build --release --locked
 swiftc -parse-as-library -O macos/SysWatchWidget.swift -framework AppKit -framework SwiftUI \
-  -o ~/.local/bin/syswatch-widget
+  -o target/release/syswatch-widget
+sh macos/install.sh
 ~/.local/bin/syswatch-widget
 ```
 
-Drag the panel by its background. It stays above normal windows and appears
-across Spaces. Quit it from Activity Monitor.
+The installer places a locally signed app in `~/Applications/SysWatch.app`
+and installs `syswatch` and its launcher `syswatch-widget` in `~/.local/bin`.
+Build both binaries from the same revision. The app uses this fork's private
+`syswatch widget` command to receive the dashboard and send input over pipes.
