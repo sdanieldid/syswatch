@@ -41,6 +41,8 @@ pub struct Collector {
     last_procs_refresh: Option<Instant>,
     last_disk_read: u64,
     last_disk_write: u64,
+    last_disk_read_ops: Option<u64>,
+    last_disk_write_ops: Option<u64>,
     last_iface: HashMap<String, (u64, u64)>, // name -> (rx, tx)
     last_proc_io: HashMap<u32, (u64, u64)>,  // pid -> cumulative (read, written) bytes
     #[cfg(target_os = "linux")]
@@ -144,6 +146,8 @@ impl Collector {
             last_procs_refresh: None,
             last_disk_read: 0,
             last_disk_write: 0,
+            last_disk_read_ops: None,
+            last_disk_write_ops: None,
             last_iface: HashMap::new(),
             last_proc_io: HashMap::new(),
             #[cfg(target_os = "linux")]
@@ -419,12 +423,15 @@ impl Collector {
         // /proc/diskstats reader (Linux), IOKit block-storage stats
         // (macOS — device-level truth incl. kernel/page-cache IO),
         // then summing per-process counters as the last resort.
-        let (read_total, write_total) = netwatch_sdk::collectors::disk::collect_disk_io()
-            .map(|io| (io.read_bytes, io.write_bytes))
+        let (read_total, write_total, read_ops_total, write_ops_total) =
+            netwatch_sdk::collectors::disk::collect_disk_io()
+                .map(|io| (io.read_bytes, io.write_bytes, None, None))
             .or_else(|| {
                 #[cfg(target_os = "macos")]
                 {
-                    super::disk_macos::collect_block_io()
+                    super::disk_macos::collect_block_io().map(|(r, w, ro, wo)| {
+                        (r, w, Some(ro), Some(wo))
+                    })
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -439,7 +446,7 @@ impl Collector {
                     r = r.saturating_add(io.total_read_bytes);
                     w = w.saturating_add(io.total_written_bytes);
                 }
-                (r, w)
+                (r, w, None, None)
             });
         let read_rate = if self.last_disk_read == 0 {
             0.0
@@ -454,6 +461,15 @@ impl Collector {
         self.last_disk_read = read_total;
         self.last_disk_write = write_total;
 
+        let read_iops = read_ops_total.zip(self.last_disk_read_ops).map(|(cur, prev)| {
+            cur.saturating_sub(prev) as f64 / dt
+        });
+        let write_iops = write_ops_total.zip(self.last_disk_write_ops).map(|(cur, prev)| {
+            cur.saturating_sub(prev) as f64 / dt
+        });
+        self.last_disk_read_ops = read_ops_total;
+        self.last_disk_write_ops = write_ops_total;
+
         (
             out,
             DiskIoTick {
@@ -461,6 +477,10 @@ impl Collector {
                 write_bytes_total: write_total,
                 read_rate,
                 write_rate,
+                read_ops_total,
+                write_ops_total,
+                read_iops,
+                write_iops,
                 #[cfg(target_os = "linux")]
                 busy_pct: self.disk_busy.sample(),
                 #[cfg(not(target_os = "linux"))]

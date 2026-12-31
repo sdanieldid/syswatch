@@ -83,6 +83,16 @@ pub struct DiskIoTick {
     pub write_bytes_total: u64,
     pub read_rate: f64,
     pub write_rate: f64,
+    /// Cumulative device operations, when the platform exposes counters.
+    #[serde(default)]
+    pub read_ops_total: Option<u64>,
+    #[serde(default)]
+    pub write_ops_total: Option<u64>,
+    /// Device operations per second, derived from the previous sample.
+    #[serde(default)]
+    pub read_iops: Option<f64>,
+    #[serde(default)]
+    pub write_iops: Option<f64>,
     /// Share of the last tick the busiest physical disk had a request in
     /// flight, 0..100. Linux only.
     #[serde(skip)]

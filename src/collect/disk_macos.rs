@@ -55,10 +55,10 @@ extern "C" {
     fn CFRelease(cf: CFTypeRef);
 }
 
-/// Cumulative (bytes_read, bytes_written) summed across every block
-/// storage driver. None when IOKit yields no statistics (sandbox, VM
-/// without block devices) — caller falls back to the old approximation.
-pub fn collect_block_io() -> Option<(u64, u64)> {
+/// Cumulative (bytes_read, bytes_written, read_ops, write_ops) summed
+/// across every block storage driver. None when IOKit yields no
+/// statistics (sandbox, VM without block devices).
+pub fn collect_block_io() -> Option<(u64, u64, u64, u64)> {
     // SAFETY: standard IOKit iterate-and-release. Every CF object we
     // create or receive ownership of is released exactly once; values
     // from CFDictionaryGetValue are borrowed (Get rule) and not
@@ -78,9 +78,13 @@ pub fn collect_block_io() -> Option<(u64, u64)> {
         let key_stats = cfstr(c"Statistics".as_ptr());
         let key_read = cfstr(c"Bytes (Read)".as_ptr());
         let key_write = cfstr(c"Bytes (Write)".as_ptr());
+        let key_read_ops = cfstr(c"Operations (Read)".as_ptr());
+        let key_write_ops = cfstr(c"Operations (Write)".as_ptr());
 
         let mut read_total: u64 = 0;
         let mut write_total: u64 = 0;
+        let mut read_ops_total: u64 = 0;
+        let mut write_ops_total: u64 = 0;
         let mut seen = false;
         loop {
             let svc = IOIteratorNext(iter);
@@ -98,6 +102,10 @@ pub fn collect_block_io() -> Option<(u64, u64)> {
                         read_total.saturating_add(dict_u64(stats as CFDictionaryRef, key_read));
                     write_total =
                         write_total.saturating_add(dict_u64(stats as CFDictionaryRef, key_write));
+                    read_ops_total = read_ops_total
+                        .saturating_add(dict_u64(stats as CFDictionaryRef, key_read_ops));
+                    write_ops_total = write_ops_total
+                        .saturating_add(dict_u64(stats as CFDictionaryRef, key_write_ops));
                 }
                 CFRelease(props as CFTypeRef);
             }
@@ -107,8 +115,10 @@ pub fn collect_block_io() -> Option<(u64, u64)> {
         CFRelease(key_stats as CFTypeRef);
         CFRelease(key_read as CFTypeRef);
         CFRelease(key_write as CFTypeRef);
+        CFRelease(key_read_ops as CFTypeRef);
+        CFRelease(key_write_ops as CFTypeRef);
 
-        seen.then_some((read_total, write_total))
+        seen.then_some((read_total, write_total, read_ops_total, write_ops_total))
     }
 }
 

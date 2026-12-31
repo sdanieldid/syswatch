@@ -46,6 +46,9 @@ fn draw_io(f: &mut Frame, area: Rect, app: &App, snap: &Snapshot) {
     if let Some(psi) = &snap.pressure {
         note.push(format!("programs wait for io {:.0}%", psi.io_some));
     }
+    let read_iops = io.read_iops.map(|v| format!("{v:.0}")).unwrap_or_else(|| "--".into());
+    let write_iops = io.write_iops.map(|v| format!("{v:.0}")).unwrap_or_else(|| "--".into());
+    note.push(format!("IOPS {read_iops} read / {write_iops} write"));
     note.push(format!(
         "{} read, {} written since boot",
         human_bytes(io.read_bytes_total),
