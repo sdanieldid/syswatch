@@ -65,20 +65,24 @@ struct DisplayFrame: Decodable {
             let stream = output.fileHandleForReading
             var buffer = Data()
             let decoder = JSONDecoder()
-            while true {
+            // The dispatch block lasts for the whole session. Drain Foundation's
+            // temporary pipe buffers on each read, even for partial frames.
+            while autoreleasepool(invoking: { () -> Bool in
                 let chunk = stream.availableData
-                if chunk.isEmpty { break }
+                guard !chunk.isEmpty else { return false }
                 buffer.append(chunk)
                 while let end = buffer.firstIndex(of: 10) {
                     let frame = try? decoder.decode(DisplayFrame.self, from: buffer[..<end])
                     buffer.removeSubrange(...end)
-                    DispatchQueue.main.async { [weak self] in
+                    // Only this reader waits. Don't queue old frames if the UI is busy.
+                    DispatchQueue.main.sync { [weak self] in
                         guard let self, self.process === task else { return }
                         self.frame = frame
                         self.failure = frame == nil ? "Couldn’t read the SysWatch display." : nil
                     }
                 }
-            }
+                return true
+            }) {}
             task.waitUntilExit()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.process === task else { return }
